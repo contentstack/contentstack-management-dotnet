@@ -1,7 +1,9 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Contentstack.Management.Core.Queryable;
 using Contentstack.Management.Core.Services.Models;
+using Contentstack.Management.Core.Utils;
 
 namespace Contentstack.Management.Core.Models
 {
@@ -10,10 +12,12 @@ namespace Contentstack.Management.Core.Models
     /// </summary>
     public class Taxonomy : BaseModel<TaxonomyModel>
     {
+        private const string CollectionPath = "/taxonomies";
+
         internal Taxonomy(Stack stack, string? uid = null)
             : base(stack, "taxonomy", uid)
         {
-            resourcePath = uid == null ? "/taxonomies" : $"/taxonomies/{uid}";
+            resourcePath = uid == null ? CollectionPath : $"{CollectionPath}/{uid}";
         }
 
         /// <summary>
@@ -158,6 +162,128 @@ namespace Contentstack.Management.Core.Models
             ThrowIfUidEmpty();
             var service = new CreateUpdateService<TaxonomyModel>(stack, resourcePath, model, "taxonomy", "POST", collection);
             return stack.client.InvokeAsync<CreateUpdateService<TaxonomyModel>, ContentstackResponse>(service);
+        }
+
+        /// <summary>
+        /// Publish taxonomies to the given environments and locales. POST /taxonomies/publish with a flat body
+        /// { locales, environments, items: [{ uid }] }. Branch, when set on the model, is sent as the branch header.
+        /// A 2xx response means the publish request was ACCEPTED for processing, not that publishing has completed.
+        /// Monitor the publish queue and the publish-failure webhooks to learn the outcome.
+        /// Must be called on the collection-level instance (stack.Taxonomy()); throws InvalidOperationException on a uid-bound instance.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// var model = new TaxonomyPublishModel
+        /// {
+        ///     Locales = new List&lt;string&gt; { "en-us" },
+        ///     Environments = new List&lt;string&gt; { "production" },
+        ///     Items = new List&lt;TaxonomyPublishItem&gt; { new TaxonomyPublishItem { Uid = "taxonomy_uid" } }
+        /// };
+        /// ContentstackResponse response = stack.Taxonomy().Publish(model);
+        /// </code>
+        /// </example>
+        /// <param name="model">Locales, environments and taxonomy items to publish; an optional Branch is sent as the branch header.</param>
+        /// <param name="collection">Optional additional query parameters.</param>
+        public ContentstackResponse Publish(TaxonomyPublishModel model, ParameterCollection? collection = null)
+        {
+            stack.ThrowIfNotLoggedIn();
+            ThrowIfNotCollectionLevel();
+            ThrowIfBranchInvalid(model);
+            var service = new TaxonomyPublishUnpublishService(stack, model, $"{resourcePath}/publish", collection);
+            return stack.client.InvokeSync(service);
+        }
+
+        /// <summary>
+        /// Publish taxonomies asynchronously. A 2xx response means the publish request was ACCEPTED, not that publishing has completed;
+        /// monitor the publish queue and the publish-failure webhooks to learn the outcome.
+        /// Must be called on the collection-level instance (stack.Taxonomy()); throws InvalidOperationException on a uid-bound instance.
+        /// </summary>
+        /// <param name="model">Locales, environments and taxonomy items to publish; an optional Branch is sent as the branch header.</param>
+        /// <param name="collection">Optional additional query parameters.</param>
+        public Task<ContentstackResponse> PublishAsync(TaxonomyPublishModel model, ParameterCollection? collection = null)
+        {
+            stack.ThrowIfNotLoggedIn();
+            ThrowIfNotCollectionLevel();
+            ThrowIfBranchInvalid(model);
+            var service = new TaxonomyPublishUnpublishService(stack, model, $"{resourcePath}/publish", collection);
+            return stack.client.InvokeAsync<TaxonomyPublishUnpublishService, ContentstackResponse>(service);
+        }
+
+        /// <summary>
+        /// Unlocalize taxonomy. DELETE {resourcePath} with the given locale as the locale query parameter.
+        /// The API answers 204 No Content with an empty body, which is not parsed.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// ContentstackResponse response = stack.Taxonomy("taxonomy_uid").Unlocalize("hi-in");
+        /// </code>
+        /// </example>
+        /// <param name="locale">Code of the locale to unlocalize the taxonomy from. Required: letters, digits, '-' or '_' only. Wins over a locale already in the collection.</param>
+        /// <param name="collection">Optional additional query parameters.</param>
+        public ContentstackResponse Unlocalize(string locale, ParameterCollection? collection = null)
+        {
+            // base.Delete repeats these two checks; they are explicit so the locale is checked after login and uid.
+            stack.ThrowIfNotLoggedIn();
+            ThrowIfUidEmpty();
+            ThrowIfLocaleInvalid(locale);
+            return base.Delete(WithLocale(locale, collection));
+        }
+
+        /// <summary>
+        /// Unlocalize taxonomy asynchronously. DELETE {resourcePath} with the given locale as the locale query parameter.
+        /// The API answers 204 No Content with an empty body, which is not parsed.
+        /// </summary>
+        /// <param name="locale">Code of the locale to unlocalize the taxonomy from. Required: letters, digits, '-' or '_' only. Wins over a locale already in the collection.</param>
+        /// <param name="collection">Optional additional query parameters.</param>
+        public Task<ContentstackResponse> UnlocalizeAsync(string locale, ParameterCollection? collection = null)
+        {
+            // base.DeleteAsync repeats these two checks; they are explicit so the locale is checked after login and uid.
+            stack.ThrowIfNotLoggedIn();
+            ThrowIfUidEmpty();
+            ThrowIfLocaleInvalid(locale);
+            return base.DeleteAsync(WithLocale(locale, collection));
+        }
+
+        private static ParameterCollection WithLocale(string locale, ParameterCollection? collection)
+        {
+            var result = new ParameterCollection();
+            if (collection != null)
+            {
+                foreach (var pair in collection)
+                {
+                    result[pair.Key] = pair.Value;
+                }
+            }
+            result["locale"] = new StringParameterValue(locale);
+            return result;
+        }
+
+        // The locale goes on the query string unencoded, so anything but a plain code could change the request.
+        private static void ThrowIfLocaleInvalid(string locale)
+        {
+            if (string.IsNullOrEmpty(locale) || !locale.All(c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_'))
+            {
+                throw new ArgumentException(CSConstants.LocaleRequired, "locale");
+            }
+        }
+
+        // The branch value becomes a request header; a control character (CR, LF, TAB, ...) would inject another header line.
+        private static void ThrowIfBranchInvalid(TaxonomyPublishModel model)
+        {
+            if (model?.Branch != null && model.Branch.Any(char.IsControl))
+            {
+                throw new ArgumentException(CSConstants.BranchInvalid, "Branch");
+            }
+        }
+
+        // Stricter than BaseModel.ThrowIfUidNotEmpty on purpose: it also rejects Taxonomy(""), because
+        // with the base guard Taxonomy("").Publish would POST to /taxonomies//publish.
+        private void ThrowIfNotCollectionLevel()
+        {
+            if (resourcePath != CollectionPath)
+            {
+                throw new InvalidOperationException(CSConstants.OperationNotAllowedOnModel);
+            }
         }
 
         /// <summary>

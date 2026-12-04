@@ -1,5 +1,10 @@
 # Changelog
 
+## [v1.3.0](https://github.com/contentstack/contentstack-management-dotnet/tree/v1.3.0)(2026-12-04)
+
+ - **New**
+   - **Taxonomy publish, localize and unlocalize**: `Taxonomy.Publish` / `PublishAsync` (collection-level; a 2xx means accepted, not completed), and `Unlocalize` / `UnlocalizeAsync` (required locale, 204 empty body). (DX-10479)
+
 ## [v1.2.0](https://github.com/contentstack/contentstack-management-dotnet/tree/v1.2.0)(2026-11-12)
 
  - **New**

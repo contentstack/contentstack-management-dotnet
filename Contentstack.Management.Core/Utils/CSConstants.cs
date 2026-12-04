@@ -84,6 +84,8 @@ namespace Contentstack.Management.Core.Utils
         internal const string InvitationsRequired = "Invitations are required. Provide valid Invitations and try again.";
         internal const string EmailRequired = "Email is required. Provide a valid Email and try again.";
         internal const string StackNameInvalid = "Stack Name is invalid. Provide a valid Stack Name and try again.";
+        internal const string LocaleRequired = "A valid Locale code is required. Use letters, digits, '-' or '_' and try again.";
+        internal const string BranchInvalid = "Branch contains invalid characters. Provide a valid Branch and try again.";
         internal const string LocaleInvalid = "Locale is invalid for this Stack. Provide a valid Locale and try again.";
         internal const string OrganizationUIDInvalid = "Organization UID is invalid. Provide a valid Organization UID and try again.";
         internal const string MasterLocaleRequired = "Master Locale is required when creating the Stack. Provide a valid Master Locale and try again.";
