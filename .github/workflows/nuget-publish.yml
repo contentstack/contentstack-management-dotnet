@@ -1,30 +1,45 @@
-# This workflow will publish a package when a release is created
+# Publishes the package when a GitHub release is published.
+# nuget.org uses OIDC trusted publishing (no stored API key): see DX-27614 / CLOUD-19945.
 
 name: Publish package to NuGet repository
 on:
   release:
-    types: [created]
+    types: [published]
+
+permissions:
+  contents: read
 
 jobs:
   publish-nuget:
     runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write # lets NuGet/login exchange the GitHub OIDC token for a short-lived API key
     steps:
-      - name: Checkout repository
+      - name: Checkout release tag
         uses: actions/checkout@v4.2.2
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
       - name: Setup .NET Core @ Latest
         uses: actions/setup-dotnet@v4.3.0
         with:
           dotnet-version: 10.0.x
-        env:
-          NUGET_AUTH_TOKEN: ${{ secrets.NUGET_API_KEY }}
       - name: Build solution and generate NuGet package
         run: |
           dotnet pack -c Release -o out
 
+      - name: NuGet login (OIDC)
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          # nuget.org profile (account) that owns the trusted-publishing policy for this package.
+          user: ${{ vars.NUGET_USER }}
+
       - name: Push generated package to NuGet.org
         run: |
           cd out
-          dotnet nuget push "contentstack.management.csharp.*.nupkg" --api-key ${{ secrets.NUGET_API_KEY }} --skip-duplicate --no-symbols --source https://api.nuget.org/v3/index.json
+          dotnet nuget push "contentstack.management.csharp.*.nupkg" --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --skip-duplicate --no-symbols --source https://api.nuget.org/v3/index.json
 
   publish-git:
     runs-on: windows-latest
@@ -32,8 +47,11 @@ jobs:
       contents: read
       packages: write
     steps:
-      - name: Checkout repository
+      - name: Checkout release tag
         uses: actions/checkout@v4.2.2
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
       - name: Setup .NET Core @ Latest
         uses: actions/setup-dotnet@v4.3.0
         with:
