@@ -210,6 +210,53 @@ namespace Contentstack.Management.Core.Models
         }
 
         /// <summary>
+        /// Unpublish taxonomies from the given environments and locales. POST /taxonomies/unpublish with the same flat body as Publish
+        /// { locales, environments, items: [{ uid }] }. Branch, when set on the model, is sent as the branch header.
+        /// Unpublish removes the taxonomy and its terms from the chosen environments and locales. Entries that reference its terms
+        /// stay published, but the terms stop resolving in delivery responses.
+        /// A 2xx response means the unpublish request was ACCEPTED for processing, not that unpublishing has completed.
+        /// Monitor the publish queue and the publish-failure webhooks to learn the outcome.
+        /// Must be called on the collection-level instance (stack.Taxonomy()); throws InvalidOperationException on a uid-bound instance.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// var model = new TaxonomyPublishModel
+        /// {
+        ///     Locales = new List&lt;string&gt; { "en-us" },
+        ///     Environments = new List&lt;string&gt; { "production" },
+        ///     Items = new List&lt;TaxonomyPublishItem&gt; { new TaxonomyPublishItem { Uid = "taxonomy_uid" } }
+        /// };
+        /// ContentstackResponse response = stack.Taxonomy().Unpublish(model);
+        /// </code>
+        /// </example>
+        /// <param name="model">Locales, environments and taxonomy items to unpublish; an optional Branch is sent as the branch header.</param>
+        /// <param name="collection">Optional additional query parameters.</param>
+        public ContentstackResponse Unpublish(TaxonomyPublishModel model, ParameterCollection? collection = null)
+        {
+            stack.ThrowIfNotLoggedIn();
+            ThrowIfNotCollectionLevel();
+            ThrowIfBranchInvalid(model);
+            var service = new TaxonomyPublishUnpublishService(stack, model, $"{resourcePath}/unpublish", collection);
+            return stack.client.InvokeSync(service);
+        }
+
+        /// <summary>
+        /// Unpublish taxonomies asynchronously. A 2xx response means the unpublish request was ACCEPTED, not that unpublishing has completed;
+        /// monitor the publish queue and the publish-failure webhooks to learn the outcome. See <see cref="Unpublish"/> for what unpublish removes.
+        /// Must be called on the collection-level instance (stack.Taxonomy()); throws InvalidOperationException on a uid-bound instance.
+        /// </summary>
+        /// <param name="model">Locales, environments and taxonomy items to unpublish; an optional Branch is sent as the branch header.</param>
+        /// <param name="collection">Optional additional query parameters.</param>
+        public Task<ContentstackResponse> UnpublishAsync(TaxonomyPublishModel model, ParameterCollection? collection = null)
+        {
+            stack.ThrowIfNotLoggedIn();
+            ThrowIfNotCollectionLevel();
+            ThrowIfBranchInvalid(model);
+            var service = new TaxonomyPublishUnpublishService(stack, model, $"{resourcePath}/unpublish", collection);
+            return stack.client.InvokeAsync<TaxonomyPublishUnpublishService, ContentstackResponse>(service);
+        }
+
+        /// <summary>
         /// Unlocalize taxonomy. DELETE {resourcePath} with the given locale as the locale query parameter.
         /// The API answers 204 No Content with an empty body, which is not parsed.
         /// </summary>

@@ -971,6 +971,416 @@ namespace Contentstack.Management.Core.Unit.Tests.Models
             }
         }
 
+        // ---- Unpublish: same request shape as Publish, to /taxonomies/unpublish ----
+
+        private const string UnpublishAck = "{\"notice\":\"Your unpublish request is accepted.\",\"job_id\":\"job_2\"}";
+
+        [TestMethod]
+        public void Unpublish_Posts_Flat_Body_To_Taxonomies_Unpublish()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+
+            ContentstackResponse response = stack.Taxonomy().Unpublish(PublishModel());
+
+            Assert.AreEqual("POST", handler.Method);
+            Assert.IsTrue(handler.Path.EndsWith("/taxonomies/unpublish"), handler.Path);
+            using var doc = JsonDocument.Parse(handler.Body);
+            var root = doc.RootElement;
+            CollectionAssert.AreEquivalent(new[] { "locales", "environments", "items" }, root.EnumerateObject().Select(p => p.Name).ToArray());
+            Assert.AreEqual("en-us", root.GetProperty("locales")[0].GetString());
+            Assert.AreEqual("production", root.GetProperty("environments")[0].GetString());
+            Assert.AreEqual("tax_1", root.GetProperty("items")[0].GetProperty("uid").GetString());
+            Assert.IsTrue(response.IsSuccessStatusCode);
+            Assert.AreEqual(UnpublishAck, response.OpenResponse());
+        }
+
+        [TestMethod]
+        public async Task Unpublish_Posts_Flat_Body_To_Taxonomies_Unpublish_Async()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+
+            ContentstackResponse response = await stack.Taxonomy().UnpublishAsync(PublishModel());
+
+            Assert.AreEqual("POST", handler.Method);
+            Assert.IsTrue(handler.Path.EndsWith("/taxonomies/unpublish"), handler.Path);
+            using var doc = JsonDocument.Parse(handler.Body);
+            Assert.AreEqual("tax_1", doc.RootElement.GetProperty("items")[0].GetProperty("uid").GetString());
+            Assert.IsFalse(doc.RootElement.TryGetProperty("taxonomy", out _));
+            Assert.AreEqual(UnpublishAck, response.OpenResponse());
+        }
+
+        [TestMethod]
+        public void Unpublish_Multiple_Locales_And_Environments_Sends_One_Request()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+            var model = new TaxonomyPublishModel
+            {
+                Locales = new List<string> { "en-us", "fr-fr", "de-de" },
+                Environments = new List<string> { "production", "staging" },
+                Items = new List<TaxonomyPublishItem> { new TaxonomyPublishItem { Uid = "tax_1" }, new TaxonomyPublishItem { Uid = "tax_2" } }
+            };
+
+            stack.Taxonomy().Unpublish(model);
+
+            Assert.AreEqual(1, handler.RequestCount);
+            using var doc = JsonDocument.Parse(handler.Body);
+            var root = doc.RootElement;
+            CollectionAssert.AreEqual(new[] { "en-us", "fr-fr", "de-de" }, root.GetProperty("locales").EnumerateArray().Select(e => e.GetString()).ToArray());
+            CollectionAssert.AreEqual(new[] { "production", "staging" }, root.GetProperty("environments").EnumerateArray().Select(e => e.GetString()).ToArray());
+            CollectionAssert.AreEqual(new[] { "tax_1", "tax_2" }, root.GetProperty("items").EnumerateArray().Select(e => e.GetProperty("uid").GetString()).ToArray());
+        }
+
+        [TestMethod]
+        public void Unpublish_Sends_Branch_As_Header_Only()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+            var model = PublishModel();
+            model.Branch = "feature_branch";
+
+            stack.Taxonomy().Unpublish(model);
+
+            Assert.AreEqual("feature_branch", handler.Headers["branch"]);
+            Assert.IsFalse(handler.Body.Contains("branch"));
+            Assert.AreEqual(0, handler.Query.Count);
+        }
+
+        [TestMethod]
+        public async Task Unpublish_Sends_Branch_As_Header_Only_Async()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+            var model = PublishModel();
+            model.Branch = "feature_branch";
+
+            await stack.Taxonomy().UnpublishAsync(model);
+
+            Assert.AreEqual("feature_branch", handler.Headers["branch"]);
+            Assert.IsFalse(handler.Body.Contains("branch"));
+            Assert.AreEqual(0, handler.Query.Count);
+        }
+
+        [TestMethod]
+        public void Unpublish_Keeps_Stack_Branch_Header_When_Model_Branch_Is_Null()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler, "stack_branch");
+
+            stack.Taxonomy().Unpublish(PublishModel());
+
+            Assert.AreEqual("stack_branch", handler.Headers["branch"]);
+        }
+
+        [TestMethod]
+        public void Unpublish_Model_Branch_Overrides_Stack_Branch_Header()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler, "stack_branch");
+            var model = PublishModel();
+            model.Branch = "model_branch";
+
+            stack.Taxonomy().Unpublish(model);
+
+            Assert.AreEqual("model_branch", handler.Headers["branch"]);
+        }
+
+        [TestMethod]
+        public void Unpublish_Surfaces_Taxonomy_Unauthorized_Untouched()
+        {
+            const string body = "{\"error_message\":\"Taxonomy unpublish is not authorized.\",\"error_code\":\"TAXONOMY_UNAUTHORIZED\"}";
+            var stack = NewStack(HttpStatusCode.Forbidden, body, out _);
+
+            ContentstackResponse response = stack.Taxonomy().Unpublish(PublishModel());
+
+            Assert.IsFalse(response.IsSuccessStatusCode);
+            Assert.AreEqual(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.AreEqual(body, response.OpenResponse());
+        }
+
+        [TestMethod]
+        public async Task Unpublish_Surfaces_Taxonomy_Unauthorized_Untouched_Async()
+        {
+            const string body = "{\"error_message\":\"Taxonomy unpublish is not authorized.\",\"error_code\":\"TAXONOMY_UNAUTHORIZED\"}";
+            var stack = NewStack(HttpStatusCode.Forbidden, body, out _);
+
+            ContentstackResponse response = await stack.Taxonomy().UnpublishAsync(PublishModel());
+
+            Assert.IsFalse(response.IsSuccessStatusCode);
+            Assert.AreEqual(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.AreEqual(body, response.OpenResponse());
+        }
+
+        [TestMethod]
+        public void Unpublish_Items_Carry_Uid_Only_Never_Term_Uid()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+
+            stack.Taxonomy().Unpublish(PublishModel());
+
+            using var doc = JsonDocument.Parse(handler.Body);
+            foreach (var item in doc.RootElement.GetProperty("items").EnumerateArray())
+            {
+                CollectionAssert.AreEqual(new[] { "uid" }, item.EnumerateObject().Select(p => p.Name).ToArray());
+            }
+            Assert.IsFalse(handler.Body.Contains("term_uid"));
+        }
+
+        [TestMethod]
+        public void Unpublish_With_Empty_Lists_Sends_Them_As_Given()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+            var model = new TaxonomyPublishModel
+            {
+                Locales = new List<string>(),
+                Environments = new List<string>(),
+                Items = new List<TaxonomyPublishItem>()
+            };
+
+            stack.Taxonomy().Unpublish(model);
+
+            Assert.AreEqual(1, handler.RequestCount);
+            using var doc = JsonDocument.Parse(handler.Body);
+            foreach (var name in new[] { "locales", "environments", "items" })
+            {
+                Assert.AreEqual(JsonValueKind.Array, doc.RootElement.GetProperty(name).ValueKind);
+                Assert.AreEqual(0, doc.RootElement.GetProperty(name).GetArrayLength());
+            }
+        }
+
+        // Guard order for Unpublish matches Publish: login, then collection-level, then Branch, then the service's null-model check.
+        [TestMethod]
+        public void Unpublish_Checks_Login_Before_Other_Guards()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+            var taxonomy = stack.Taxonomy("tax_1");
+            stack.client.contentstackOptions.Authtoken = null;
+
+            var ex = Assert.ThrowsException<InvalidOperationException>(() => taxonomy.Unpublish(PublishModelWithBadBranch()));
+
+            Assert.AreEqual(CSConstants.YouAreNotLoggedIn, ex.Message);
+            Assert.AreEqual(0, handler.RequestCount);
+        }
+
+        [TestMethod]
+        public async Task Unpublish_Checks_Login_Before_Other_Guards_Async()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+            var taxonomy = stack.Taxonomy("tax_1");
+            stack.client.contentstackOptions.Authtoken = null;
+
+            var ex = await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => taxonomy.UnpublishAsync(PublishModelWithBadBranch()));
+
+            Assert.AreEqual(CSConstants.YouAreNotLoggedIn, ex.Message);
+            Assert.AreEqual(0, handler.RequestCount);
+        }
+
+        [TestMethod]
+        public void Unpublish_Checks_Collection_Level_Before_Branch()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+
+            var ex = Assert.ThrowsException<InvalidOperationException>(() => stack.Taxonomy("tax_1").Unpublish(PublishModelWithBadBranch()));
+
+            Assert.AreEqual(CSConstants.OperationNotAllowedOnModel, ex.Message);
+            Assert.AreEqual(0, handler.RequestCount);
+        }
+
+        [TestMethod]
+        public async Task Unpublish_Checks_Collection_Level_Before_Branch_Async()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+
+            var ex = await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => stack.Taxonomy("tax_1").UnpublishAsync(PublishModelWithBadBranch()));
+
+            Assert.AreEqual(CSConstants.OperationNotAllowedOnModel, ex.Message);
+            Assert.AreEqual(0, handler.RequestCount);
+        }
+
+        [TestMethod]
+        public void Unpublish_Throws_When_Model_Is_Null()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+
+            var ex = Assert.ThrowsException<ArgumentNullException>(() => stack.Taxonomy().Unpublish(null));
+
+            Assert.AreEqual("model", ex.ParamName);
+            StringAssert.StartsWith(ex.Message, CSConstants.PublishDetailsRequired);
+            Assert.AreEqual(0, handler.RequestCount);
+        }
+
+        [TestMethod]
+        public async Task Unpublish_Throws_When_Model_Is_Null_Async()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+
+            var ex = await Assert.ThrowsExceptionAsync<ArgumentNullException>(() => stack.Taxonomy().UnpublishAsync(null));
+
+            Assert.AreEqual("model", ex.ParamName);
+            StringAssert.StartsWith(ex.Message, CSConstants.PublishDetailsRequired);
+            Assert.AreEqual(0, handler.RequestCount);
+        }
+
+        [TestMethod]
+        public void Unpublish_Throws_When_Taxonomy_Is_Uid_Bound()
+        {
+            var ex = Assert.ThrowsException<InvalidOperationException>(() => _stack.Taxonomy(_fixture.Create<string>()).Unpublish(PublishModel()));
+
+            Assert.AreEqual(CSConstants.OperationNotAllowedOnModel, ex.Message);
+        }
+
+        [TestMethod]
+        public async Task Unpublish_Throws_When_Taxonomy_Is_Uid_Bound_Async()
+        {
+            var ex = await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => _stack.Taxonomy(_fixture.Create<string>()).UnpublishAsync(PublishModel()));
+
+            Assert.AreEqual(CSConstants.OperationNotAllowedOnModel, ex.Message);
+        }
+
+        [TestMethod]
+        public void Unpublish_Throws_When_Taxonomy_Uid_Is_Empty_String()
+        {
+            var ex = Assert.ThrowsException<InvalidOperationException>(() => _stack.Taxonomy("").Unpublish(PublishModel()));
+
+            Assert.AreEqual(CSConstants.OperationNotAllowedOnModel, ex.Message);
+        }
+
+        [TestMethod]
+        public async Task Unpublish_Throws_When_Taxonomy_Uid_Is_Empty_String_Async()
+        {
+            var ex = await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => _stack.Taxonomy("").UnpublishAsync(PublishModel()));
+
+            Assert.AreEqual(CSConstants.OperationNotAllowedOnModel, ex.Message);
+        }
+
+        [TestMethod]
+        [DataRow("main\r\nX-Evil: 1")]
+        [DataRow("a\nb")]
+        [DataRow("a\tb")]
+        [DataRow("a\0b")]
+        [DataRow("a\rb")]
+        [DataRow("a\u007fb")]
+        [DataRow("a\u0085b")]
+        public void Unpublish_Throws_When_Branch_Contains_Control_Character(string branch)
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+            var model = PublishModel();
+            model.Branch = branch;
+
+            var ex = Assert.ThrowsException<ArgumentException>(() => stack.Taxonomy().Unpublish(model));
+
+            Assert.AreEqual("Branch", ex.ParamName);
+            StringAssert.StartsWith(ex.Message, CSConstants.BranchInvalid);
+            Assert.AreEqual(0, handler.RequestCount);
+        }
+
+        [TestMethod]
+        [DataRow("main\r\nX-Evil: 1")]
+        [DataRow("a\nb")]
+        [DataRow("a\tb")]
+        [DataRow("a\0b")]
+        [DataRow("a\rb")]
+        [DataRow("a\u007fb")]
+        [DataRow("a\u0085b")]
+        public async Task Unpublish_Throws_When_Branch_Contains_Control_Character_Async(string branch)
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+            var model = PublishModel();
+            model.Branch = branch;
+
+            var ex = await Assert.ThrowsExceptionAsync<ArgumentException>(() => stack.Taxonomy().UnpublishAsync(model));
+
+            Assert.AreEqual("Branch", ex.ParamName);
+            StringAssert.StartsWith(ex.Message, CSConstants.BranchInvalid);
+            Assert.AreEqual(0, handler.RequestCount);
+        }
+
+        [TestMethod]
+        public void Unpublish_Branch_Header_And_Params_Do_Not_Leak_Into_The_Next_Call()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+            var first = PublishModel("tax_1");
+            first.Branch = "feature_branch";
+            var collection = new ParameterCollection();
+            collection.Add("x_param", "x");
+
+            stack.Taxonomy().Unpublish(first, collection);
+            Assert.AreEqual("feature_branch", handler.Headers["branch"]);
+            Assert.AreEqual("x", QueryValue(handler, "x_param"));
+
+            stack.Taxonomy().Unpublish(PublishModel("tax_2"));
+
+            Assert.AreEqual(2, handler.RequestCount);
+            Assert.IsFalse(handler.Headers.ContainsKey("branch"));
+            Assert.AreEqual(0, handler.Query.Count);
+            using var doc = JsonDocument.Parse(handler.Body);
+            Assert.AreEqual("tax_2", doc.RootElement.GetProperty("items")[0].GetProperty("uid").GetString());
+            Assert.AreEqual(1, doc.RootElement.GetProperty("items").GetArrayLength());
+        }
+
+        [TestMethod]
+        public void Unpublish_Methods_Accept_No_Api_Version_Or_Scheduled_At_Parameter()
+        {
+            foreach (var name in new[] { "Unpublish", "UnpublishAsync" })
+            {
+                MethodInfo method = typeof(Taxonomy).GetMethod(name);
+                Assert.IsNotNull(method, name);
+                CollectionAssert.AreEqual(new[] { "model", "collection" }, method.GetParameters().Select(p => p.Name).ToArray());
+            }
+        }
+
+
+        [TestMethod]
+        public void Unpublish_Surfaces_Not_Localized_Untouched()
+        {
+            const string body = "{\"error_message\":\"Taxonomy is not localized in the requested locale.\",\"error_code\":\"NOT_LOCALIZED\"}";
+            var stack = NewStack((HttpStatusCode)422, body, out _);
+
+            ContentstackResponse response = stack.Taxonomy().Unpublish(PublishModel());
+
+            Assert.IsFalse(response.IsSuccessStatusCode);
+            Assert.AreEqual((HttpStatusCode)422, response.StatusCode);
+            Assert.AreEqual(body, response.OpenResponse());
+        }
+
+        [TestMethod]
+        public async Task Unpublish_Surfaces_Not_Localized_Untouched_Async()
+        {
+            const string body = "{\"error_message\":\"Taxonomy is not localized in the requested locale.\",\"error_code\":\"NOT_LOCALIZED\"}";
+            var stack = NewStack((HttpStatusCode)422, body, out _);
+
+            ContentstackResponse response = await stack.Taxonomy().UnpublishAsync(PublishModel());
+
+            Assert.IsFalse(response.IsSuccessStatusCode);
+            Assert.AreEqual((HttpStatusCode)422, response.StatusCode);
+            Assert.AreEqual(body, response.OpenResponse());
+        }
+
+        // A null element in Items must not become a NullReferenceException; it is sent as {"uid":null} and the API rejects it.
+        [TestMethod]
+        public void Unpublish_With_Null_Item_Sends_Null_Uid_And_Does_Not_Throw()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler);
+            var model = PublishModel();
+            model.Items = new List<TaxonomyPublishItem> { null };
+
+            stack.Taxonomy().Unpublish(model);
+
+            Assert.AreEqual(1, handler.RequestCount);
+            using var doc = JsonDocument.Parse(handler.Body);
+            var item = doc.RootElement.GetProperty("items")[0];
+            Assert.AreEqual(JsonValueKind.Null, item.GetProperty("uid").ValueKind);
+        }
+
+        // A whitespace-only model Branch is ignored, so the stack branch header stays.
+        [TestMethod]
+        public void Unpublish_Keeps_Stack_Branch_Header_When_Model_Branch_Is_Whitespace()
+        {
+            var stack = NewStack(HttpStatusCode.OK, UnpublishAck, out var handler, "stack_branch");
+            var model = PublishModel();
+            model.Branch = "   ";
+
+            stack.Taxonomy().Unpublish(model);
+
+            Assert.AreEqual("stack_branch", handler.Headers["branch"]);
+            Assert.IsFalse(handler.Body.Contains("branch"));
+        }
+
         #endregion
     }
 }

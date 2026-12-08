@@ -6613,6 +6613,32 @@ namespace Contentstack.Management.Core.Tests.IntegrationTest
             AssertLogger.IsNotNull(jobj?["job_id"], "Publish acknowledgement job id", name + "JobId");
         }
 
+        // Judges the UNPUBLISH response only: a 2xx acknowledgement carrying a notice or a job_id (either one).
+        // Publish responses (including the publish step of Test286/287) go through AssertPublishAcknowledged,
+        // which requires both.
+        private static void AssertUnpublishAcknowledged(ContentstackResponse response, string name)
+        {
+            AssertLogger.IsTrue(response.IsSuccessStatusCode, $"Unpublish failed: {response.OpenResponse()}", name + "Success");
+            var jobj = response.OpenJsonObjectResponse();
+            AssertLogger.IsTrue(jobj?["notice"] != null || jobj?["job_id"] != null, $"Unpublish acknowledgement carries neither a notice nor a job_id: {response.OpenResponse()}", name + "Acknowledgement");
+        }
+
+        // Publish leaves a job (and published state) on the stack: unpublish the same payload before the fixtures are deleted.
+        // Best effort, like the other cleanup helpers: a failure is logged, not thrown, so it cannot mask the test's own result.
+        private void UnpublishPublishedFixture(TaxonomyPublishModel published)
+        {
+            if (published == null) return;
+            try
+            {
+                ContentstackResponse response = _stack.Taxonomy().Unpublish(published);
+                if (!response.IsSuccessStatusCode)
+                {
+                    Console.WriteLine($"[Cleanup] Unpublish returned {(int)response.StatusCode}: {response.OpenResponse()}");
+                }
+            }
+            catch (Exception ex) { Console.WriteLine($"[Cleanup] Failed to unpublish taxonomy fixture: {ex.Message}"); }
+        }
+
         // Localizes the fixture into each locale first: publishing to a locale the taxonomy is not localized to fails
         // with NOT_LOCALIZED, and unlocalizing needs a localized taxonomy to remove.
         private void LocalizeFixtureToLocales(string taxonomyUid, List<string> localeCodes)
@@ -6633,6 +6659,7 @@ namespace Contentstack.Management.Core.Tests.IntegrationTest
             var taxonomies = new List<string>();
             var environments = new List<string>();
             var locales = new List<string>();
+            TaxonomyPublishModel published = null;
             try
             {
                 string taxonomyUid = CreatePublishFixtureTaxonomy(taxonomies);
@@ -6647,10 +6674,12 @@ namespace Contentstack.Management.Core.Tests.IntegrationTest
                     Items = new List<TaxonomyPublishItem> { new TaxonomyPublishItem { Uid = taxonomyUid } }
                 };
                 ContentstackResponse response = await publish(model);
+                published = model;
                 AssertPublishAcknowledged(response, assertName);
             }
             finally
             {
+                UnpublishPublishedFixture(published);
                 DeleteTaxonomyPublishFixtures(taxonomies, environments, locales);
             }
         }
@@ -6688,6 +6717,7 @@ namespace Contentstack.Management.Core.Tests.IntegrationTest
             var taxonomies = new List<string>();
             var environments = new List<string>();
             var locales = new List<string>();
+            TaxonomyPublishModel published = null;
             try
             {
                 string taxonomyUid = CreatePublishFixtureTaxonomy(taxonomies);
@@ -6704,10 +6734,12 @@ namespace Contentstack.Management.Core.Tests.IntegrationTest
                     Branch = branchUid
                 };
                 ContentstackResponse response = _stack.Taxonomy().Publish(model);
+                published = model;
                 AssertPublishAcknowledged(response, "PublishWithBranch");
             }
             finally
             {
+                UnpublishPublishedFixture(published);
                 DeleteTaxonomyPublishFixtures(taxonomies, environments, locales);
             }
         }
@@ -6758,6 +6790,62 @@ namespace Contentstack.Management.Core.Tests.IntegrationTest
             {
                 DeleteTaxonomyPublishFixtures(taxonomies, new List<string>(), locales);
             }
+        }
+
+        // Unpublish's status code and body are not fully documented: these two tests confirm them on a live run.
+        // They assert 2xx and an acknowledgement carrying a notice or a job_id (the contract says either); a different
+        // shape fails here and is the signal to update the contract, not to loosen the assertion.
+        // The cleanup is best effort, so an unpublish already done by the test is simply repeated.
+        private async Task UnpublishAfterPublishAsync(string scenario, string assertName, Func<TaxonomyPublishModel, Task<ContentstackResponse>> publish, Func<TaxonomyPublishModel, Task<ContentstackResponse>> unpublish)
+        {
+            TestOutputLogger.LogContext("TestScenario", scenario);
+            var taxonomies = new List<string>();
+            var environments = new List<string>();
+            var locales = new List<string>();
+            TaxonomyPublishModel published = null;
+            try
+            {
+                string taxonomyUid = CreatePublishFixtureTaxonomy(taxonomies);
+                var localeCodes = ResolveLocaleCodes(1, locales);
+                LocalizeFixtureToLocales(taxonomyUid, localeCodes);
+                var environmentNames = ResolveEnvironmentNames(1, environments);
+                TestOutputLogger.LogContext("TaxonomyUid", taxonomyUid);
+                var model = new TaxonomyPublishModel
+                {
+                    Locales = localeCodes,
+                    Environments = environmentNames,
+                    Items = new List<TaxonomyPublishItem> { new TaxonomyPublishItem { Uid = taxonomyUid } }
+                };
+                ContentstackResponse publishResponse = await publish(model);
+                published = model;
+                AssertPublishAcknowledged(publishResponse, assertName + "Publish");
+                ContentstackResponse response = await unpublish(model);
+                TestOutputLogger.LogContext("UnpublishStatusCode", ((int)response.StatusCode).ToString());
+                AssertUnpublishAcknowledged(response, assertName);
+            }
+            finally
+            {
+                UnpublishPublishedFixture(published);
+                DeleteTaxonomyPublishFixtures(taxonomies, environments, locales);
+            }
+        }
+
+        [TestMethod]
+        [DoNotParallelize]
+        public void Test286_Should_Unpublish_Taxonomy_From_One_Environment_And_Locale()
+        {
+            UnpublishAfterPublishAsync("Test286_Should_Unpublish_Taxonomy_From_One_Environment_And_Locale", "UnpublishOneEnvLocale",
+                model => Task.FromResult(_stack.Taxonomy().Publish(model)),
+                model => Task.FromResult(_stack.Taxonomy().Unpublish(model))).GetAwaiter().GetResult();
+        }
+
+        [TestMethod]
+        [DoNotParallelize]
+        public async Task Test287_Should_Unpublish_Taxonomy_From_One_Environment_And_Locale_Async()
+        {
+            await UnpublishAfterPublishAsync("Test287_Should_Unpublish_Taxonomy_From_One_Environment_And_Locale_Async", "UnpublishOneEnvLocaleAsync",
+                model => _stack.Taxonomy().PublishAsync(model),
+                model => _stack.Taxonomy().UnpublishAsync(model));
         }
 
         private static Stack GetStack()
