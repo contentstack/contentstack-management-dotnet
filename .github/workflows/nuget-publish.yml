@@ -40,30 +40,3 @@ jobs:
         run: |
           cd out
           dotnet nuget push "contentstack.management.csharp.*.nupkg" --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --skip-duplicate --no-symbols --source https://api.nuget.org/v3/index.json
-
-  publish-git:
-    runs-on: windows-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - name: Checkout release tag
-        uses: actions/checkout@v4.2.2
-        with:
-          ref: ${{ github.event.release.tag_name }}
-          persist-credentials: false
-      - name: Setup .NET Core @ Latest
-        uses: actions/setup-dotnet@v4.3.0
-        with:
-          dotnet-version: 10.0.x
-          source-url: https://nuget.pkg.github.com/Contentstack/index.json
-        env:
-          NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build solution and generate NuGet package
-        run: |
-          dotnet pack -c Release -o out
-
-      - name: Push generated package to GitHub Packages
-        run: |
-          cd out
-          dotnet nuget push "contentstack.management.csharp.*.nupkg" --api-key ${{ secrets.GITHUB_TOKEN }} --skip-duplicate --no-symbols --source https://nuget.pkg.github.com/Contentstack/index.json
