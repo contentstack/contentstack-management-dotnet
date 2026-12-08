@@ -1,13 +1,9 @@
 # Changelog
 
-## [v1.3.0](https://github.com/contentstack/contentstack-management-dotnet/tree/v1.3.0)(2026-12-04)
+## [v1.2.0](https://github.com/contentstack/contentstack-management-dotnet/tree/v1.2.0)(2026-12-09)
 
  - **New**
    - **Taxonomy publish, unpublish, localize and unlocalize**: `Taxonomy.Publish` / `PublishAsync` and `Unpublish` / `UnpublishAsync` (collection-level, same `TaxonomyPublishModel`; a 2xx means accepted, not completed), and `Unlocalize` / `UnlocalizeAsync` (required locale, 204 empty body). Unpublish removes the taxonomy and its terms from the chosen environments and locales; entries that reference its terms stay published, but the terms stop resolving in delivery responses. (DX-10479)
-
-## [v1.2.0](https://github.com/contentstack/contentstack-management-dotnet/tree/v1.2.0)(2026-11-12)
-
- - **New**
    - **Branch create: optional environment list**: `BranchModel.PublishConfig` (`BranchPublishConfigModel`, with `Environments` as a list of environment names, not UIDs) lets `Branch.Create` / `CreateAsync` clone only the listed environments. `[]` clones none; leaving `PublishConfig` unset clones all environments, as before. The list is sent unchanged; an unknown name or a mix rejects with the API's 422 error (`ContentstackErrorException`, message, error code and errors unchanged) and no branch is created.
    - **Branch fetch**: a fetched `BranchModel` carries `PublishConfig.Environments` as the API returns it; it is `null` when the API omits it.
  - **Test**
